@@ -1,0 +1,61 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Product {
+  id           String        @id @default(cuid())
+  name         String
+  price        Float
+  inventories  Inventory[]
+  reservations Reservation[]
+}
+
+model Warehouse {
+  id           String        @id @default(cuid())
+  name         String
+  inventories  Inventory[]
+  reservations Reservation[]
+}
+
+model Inventory {
+  id            String    @id @default(cuid())
+  product       Product   @relation(fields: [productId], references: [id])
+  productId     String
+  warehouse     Warehouse @relation(fields: [warehouseId], references: [id])
+  warehouseId   String
+  totalStock    Int       @default(0)
+  reservedStock Int       @default(0)
+
+  // Fast lookups when locking inventory rows during checkout
+  // Note: @@unique automatically generates a B-Tree index in PostgreSQL, 
+  // so an explicit @@index here would be completely redundant and waste storage.
+  @@unique([productId, warehouseId])
+}
+
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  RELEASED
+}
+
+model Reservation {
+  id          String            @id @default(cuid())
+  product     Product           @relation(fields: [productId], references: [id])
+  productId   String
+  warehouse   Warehouse         @relation(fields: [warehouseId], references: [id])
+  warehouseId String
+  quantity    Int
+  status      ReservationStatus @default(PENDING)
+  expiresAt   DateTime
+  sessionId   String?           // Optional tracking for idempotent requests or guest sessions
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  // Extremely important for our expiry cron/queries to find stale reservations quickly
+  @@index([status, expiresAt])
+}
